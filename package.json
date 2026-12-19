@@ -1,0 +1,23 @@
+{
+  "name": "hello-talkies-admin",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm run dev -w server\" \"npm run dev -w web\"",
+    "emulators": "node scripts/firebase.mjs emulators:start --only auth,firestore --project demo-hellotalkies",
+    "dev:emulator": "concurrently -k -n api,web \"npm run dev:emulator -w server\" \"npm run dev:emulator -w web\"",
+    "seed": "npm run seed -w server",
+    "grant-admin": "npm run grant-admin -w server --",
+    "test": "npm run test -w web && node scripts/firebase.mjs emulators:exec --only auth,firestore --project demo-hellotalkies \"npm run test -w server\"",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "build": "npm run build -w web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.5",
+    "firebase-tools": "^14.27.0"
+  }
+}

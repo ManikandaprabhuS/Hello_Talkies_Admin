@@ -1,0 +1,79 @@
+rules_version = '2';
+
+// Data model: bug_reports/{clientId} and feature_requests/{clientId}, written
+// by the Hello Talkies app (lib/features/feedback/firestore_feedback.dart).
+//
+// They hold contact names and emails. The app (anonymous sign-in) may only
+// CREATE a valid new report. No client can read, change or delete anything.
+// The dashboard's Node server uses the Admin SDK, which skips these rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAppUser() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    function text(value, max) {
+      return value is string && value.size() > 0 && value.size() <= max;
+    }
+
+    function optionalText(data, field, max) {
+      return !(field in data) || data[field] == null || text(data[field], max);
+    }
+
+    function shortString(data, field) {
+      return data[field] is string && data[field].size() <= 100;
+    }
+
+    function validDiagnostics(d) {
+      return d == null || (d is map
+        && d.keys().hasOnly(['app_version', 'build_number', 'android_version', 'sdk_int',
+                             'manufacturer', 'model', 'screen', 'locale'])
+        && d.keys().hasAll(['app_version', 'build_number', 'android_version', 'sdk_int',
+                            'manufacturer', 'model', 'screen', 'locale'])
+        && shortString(d, 'app_version') && shortString(d, 'build_number')
+        && shortString(d, 'android_version') && shortString(d, 'manufacturer')
+        && shortString(d, 'model') && shortString(d, 'screen') && shortString(d, 'locale')
+        && (d.sdk_int == null || d.sdk_int is int));
+    }
+
+    function validReport(data, id, kind, prefix, categories) {
+      return data.keys().hasOnly(['schema_version', 'client_id', 'reference', 'kind',
+               'category', 'title', 'description', 'contact_name', 'contact_email',
+               'steps_to_reproduce', 'expected_behaviour', 'actual_behaviour',
+               'how_it_helps', 'diagnostics', 'created_at', 'status', 'received_at'])
+        && data.keys().hasAll(['schema_version', 'client_id', 'reference', 'kind',
+               'category', 'title', 'description', 'contact_name', 'contact_email',
+               'created_at', 'status', 'received_at'])
+        && data.schema_version == 1
+        && data.client_id == id && id.size() <= 64
+        && data.reference is string && data.reference.matches('^' + prefix + '-[2-9A-HJKMNP-TV-Z]{6}$')
+        && data.kind == kind
+        && data.category in categories
+        && text(data.title, 80)
+        && text(data.description, 2000)
+        && text(data.contact_name, 60)
+        && text(data.contact_email, 120)
+        && optionalText(data, 'steps_to_reproduce', 2000)
+        && optionalText(data, 'expected_behaviour', 1000)
+        && optionalText(data, 'actual_behaviour', 1000)
+        && optionalText(data, 'how_it_helps', 1000)
+        && validDiagnostics(data.get('diagnostics', null))
+        && data.status == 'new'
+        && data.created_at is timestamp
+        && data.created_at < request.time + duration.value(2, 'd')
+        && data.received_at == request.time;
+    }
+
+    match /bug_reports/{id} {
+      allow create: if isAppUser() && validReport(request.resource.data, id, 'bug', 'BUG',
+        ['recording', 'camera', 'audio', 'videoSaving', 'playback', 'subtitles', 'uiPerformance', 'other']);
+    }
+
+    match /feature_requests/{id} {
+      allow create: if isAppUser() && validReport(request.resource.data, id, 'feature', 'IDEA',
+        ['recording', 'camera', 'teleprompter', 'subtitles', 'videoEditing', 'exportSharing', 'other']);
+    }
+  }
+}
